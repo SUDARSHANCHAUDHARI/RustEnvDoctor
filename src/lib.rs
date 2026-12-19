@@ -3,10 +3,10 @@
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::mpsc;
+use std::io::Read;
+use std::process::{Command, Output, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 
@@ -87,19 +87,57 @@ pub fn interpret(exit_ok: bool, stdout: &str, stderr: &str) -> (bool, String) {
 
 /// Run `exe args` with a 20 second limit and interpret the result.
 pub fn version_of(exe: &str, args: &[&str]) -> (bool, String) {
-    let (exe, args) = (exe.to_string(), args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(Command::new(&exe).args(&args).output());
-    });
-    match rx.recv_timeout(TOOL_TIMEOUT) {
-        Ok(Ok(o)) => interpret(
+    version_within(exe, args, TOOL_TIMEOUT)
+}
+
+/// Like `version_of` with an explicit limit. On timeout the child is killed and reaped.
+pub fn version_within(exe: &str, args: &[&str], limit: Duration) -> (bool, String) {
+    match run_limited(exe, args, limit) {
+        Some(o) => interpret(
             o.status.success(),
             &String::from_utf8_lossy(&o.stdout),
             &String::from_utf8_lossy(&o.stderr),
         ),
-        _ => (false, String::new()),
+        None => (false, String::new()),
     }
+}
+
+/// Maximum bytes read from each of a tool's output streams.
+const MAX_OUTPUT: u64 = 64 * 1024;
+
+/// Spawn with stdin closed, wait up to `limit`, kill the child if it is still running.
+fn run_limited(exe: &str, args: &[&str], limit: Duration) -> Option<Output> {
+    let mut child = Command::new(exe)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let reader = |stream: Option<Box<dyn Read + Send>>| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(s) = stream {
+                let _ = s.take(MAX_OUTPUT).read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out_t = reader(child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let err_t = reader(child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    Some(Output { status, stdout: out_t.join().ok()?, stderr: err_t.join().ok()? })
 }
 
 /// Outcome of checking one tool.
@@ -232,6 +270,39 @@ mod tests {
         assert_eq!(version_of(ok.to_str().unwrap(), &["--version"]), (true, "9.8.7".into()));
         assert!(!version_of(bad.to_str().unwrap(), &[]).0);
         assert_eq!(version_of("/nonexistent/tool", &[]), (false, String::new()));
+    }
+
+    #[test]
+    fn hung_tool_is_killed_on_timeout() {
+        let d = tempdir().unwrap();
+        let marker = d.path().join("alive");
+        let hang = script(
+            d.path(),
+            "hang",
+            &format!("echo $$ > {}\nexec /bin/sleep 300", marker.display()),
+        );
+        let started = Instant::now();
+        let r = version_within(hang.to_str().unwrap(), &[], Duration::from_millis(500));
+        assert_eq!(r, (false, String::new()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let pid: i32 = fs::read_to_string(&marker).unwrap().trim().parse().unwrap();
+        // kill -0 fails once the child is gone (it was reaped by run_limited)
+        let alive = Command::new("kill").args(["-0", &pid.to_string()]).output().unwrap().status.success();
+        assert!(!alive, "child {pid} still running");
+    }
+
+    #[test]
+    fn tool_reading_stdin_does_not_block() {
+        let d = tempdir().unwrap();
+        let t = script(d.path(), "rd", "read x; echo 'rd 1.2.3'");
+        assert_eq!(version_within(t.to_str().unwrap(), &[], Duration::from_secs(5)), (true, "1.2.3".into()));
+    }
+
+    #[test]
+    fn huge_output_is_bounded() {
+        let d = tempdir().unwrap();
+        let t = script(d.path(), "big", "echo 'big 4.5.6'; yes x | head -c 5000000; exit 0");
+        assert_eq!(version_within(t.to_str().unwrap(), &[], Duration::from_secs(10)), (true, "4.5.6".into()));
     }
 
     #[test]
