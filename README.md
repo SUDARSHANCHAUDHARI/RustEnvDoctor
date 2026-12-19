@@ -32,6 +32,10 @@ cargo build --release
 ./target/release/envdoctor --about
 ```
 
+To install it on your PATH instead: `cargo install --path .`, then run `envdoctor --version`.
+
+Exit codes: `0` when all required tools are present, `1` when a required tool is missing, `2` for a bad argument. Each tool check gets 20 seconds. A tool that hangs is killed and shown as "found but not working".
+
 ## Requirements
 
 - Rust 1.75 or newer

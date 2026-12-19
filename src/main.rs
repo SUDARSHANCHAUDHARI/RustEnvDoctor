@@ -17,6 +17,10 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    // Default SIGPIPE so `envdoctor | head` exits quietly instead of panicking.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let a = Args::parse();
     if a.about {
         println!("{ABOUT}");
