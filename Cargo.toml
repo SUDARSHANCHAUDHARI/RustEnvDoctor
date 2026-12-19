@@ -1,0 +1,27 @@
+[package]
+name = "envdoctor"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["Sudarshan Chaudhari <sunny.sudarshan@gmail.com>"]
+description = "Check that your dev toolchain is installed and report each version, with one small binary"
+license = "MIT"
+repository = "https://github.com/SUDARSHANCHAUDHARI/RustEnvDoctor"
+readme = "README.md"
+keywords = ["environment", "toolchain", "doctor", "versions", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lib]
+name = "envdoctor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "envdoctor"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+regex = "1"
+
+[dev-dependencies]
+tempfile = "3"
