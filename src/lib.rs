@@ -1,9 +1,9 @@
 //! EnvDoctor core: check that the dev toolchain is present and report each version.
 
 use std::ffi::OsStr;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::io::Read;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,8 +29,18 @@ pub struct Tool {
     pub required: bool,
 }
 
-const fn tool(label: &'static str, exe: &'static str, args: &'static [&'static str], required: bool) -> Tool {
-    Tool { label, exe, args, required }
+const fn tool(
+    label: &'static str,
+    exe: &'static str,
+    args: &'static [&'static str],
+    required: bool,
+) -> Tool {
+    Tool {
+        label,
+        exe,
+        args,
+        required,
+    }
 }
 
 pub const TOOLS: [Tool; 12] = [
@@ -68,7 +78,9 @@ pub fn which(exe: &str) -> Option<PathBuf> {
 }
 
 fn is_executable(p: &Path) -> bool {
-    std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    std::fs::metadata(p)
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 /// Turn a finished version command into (works, text). `works` is false on a non-zero
@@ -76,7 +88,11 @@ fn is_executable(p: &Path) -> bool {
 /// the text is then the first output line, cut to 60 characters.
 pub fn interpret(exit_ok: bool, stdout: &str, stderr: &str) -> (bool, String) {
     let out = format!("{stdout}\n{stderr}");
-    let first_raw = out.trim().lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let first_raw = out
+        .trim()
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("");
     let first = printable(first_raw);
     let re = Regex::new(r"(\d+\.\d+(?:\.\d+)?)").expect("valid regex");
     match re.captures(&first) {
@@ -123,8 +139,18 @@ fn run_limited(exe: &str, args: &[&str], limit: Duration) -> Option<Output> {
             buf
         })
     };
-    let out_t = reader(child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
-    let err_t = reader(child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let out_t = reader(
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
+    let err_t = reader(
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
     let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -137,7 +163,11 @@ fn run_limited(exe: &str, args: &[&str], limit: Duration) -> Option<Output> {
             }
         }
     };
-    Some(Output { status, stdout: out_t.join().ok()?, stderr: err_t.join().ok()? })
+    Some(Output {
+        status,
+        stdout: out_t.join().ok()?,
+        stderr: err_t.join().ok()?,
+    })
 }
 
 /// Outcome of checking one tool.
@@ -161,18 +191,31 @@ pub fn check(t: &Tool) -> Status {
 /// as a missing required tool.
 pub fn render(t: &Tool, status: &Status, quiet: bool) -> (Option<String>, bool) {
     match status {
-        Status::Missing if t.required => {
-            (Some(format!("  {R}\u{2717} {:<12} MISSING (required){W}", t.label)), true)
-        }
+        Status::Missing if t.required => (
+            Some(format!(
+                "  {R}\u{2717} {:<12} MISSING (required){W}",
+                t.label
+            )),
+            true,
+        ),
         Status::Missing => (
             (!quiet).then(|| format!("  {Y}\u{2013} {:<12} not installed{W}", t.label)),
             false,
         ),
         Status::Broken(v) => {
             let why = if v.is_empty() { "no output" } else { v };
-            (Some(format!("  {Y}\u{26a0} {:<12} found but not working: {why}{W}", t.label)), false)
+            (
+                Some(format!(
+                    "  {Y}\u{26a0} {:<12} found but not working: {why}{W}",
+                    t.label
+                )),
+                false,
+            )
         }
-        Status::Ok(v) => ((!quiet).then(|| format!("  {G}\u{2713}{W} {:<12} {v}", t.label)), false),
+        Status::Ok(v) => (
+            (!quiet).then(|| format!("  {G}\u{2713}{W} {:<12} {v}", t.label)),
+            false,
+        ),
     }
 }
 
@@ -181,7 +224,10 @@ pub fn run(quiet: bool) -> i32 {
     println!("\n{B}  EnvDoctor \u{2014} dev toolchain{W}\n");
     let results: Vec<Status> = thread::scope(|s| {
         let handles: Vec<_> = TOOLS.iter().map(|t| s.spawn(move || check(t))).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or(Status::Broken(String::new()))).collect()
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(Status::Broken(String::new())))
+            .collect()
     });
     let mut missing_required = 0;
     for (t, status) in TOOLS.iter().zip(&results) {
@@ -197,7 +243,10 @@ pub fn run(quiet: bool) -> i32 {
         if let Ok(o) = Command::new("xcode-select").arg("-p").output() {
             let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
             let p = printable(&p);
-            println!("  {DIM}  xcode-select path: {}{W}", if p.is_empty() { "unset" } else { &p });
+            println!(
+                "  {DIM}  xcode-select path: {}{W}",
+                if p.is_empty() { "unset" } else { &p }
+            );
         }
     }
 
@@ -230,8 +279,14 @@ mod tests {
 
     #[test]
     fn interpret_extracts_version() {
-        assert_eq!(interpret(true, "git version 2.43.0\n", ""), (true, "2.43.0".into()));
-        assert_eq!(interpret(true, "", "openjdk version \"21.0.2\" 2024"), (true, "21.0.2".into()));
+        assert_eq!(
+            interpret(true, "git version 2.43.0\n", ""),
+            (true, "2.43.0".into())
+        );
+        assert_eq!(
+            interpret(true, "", "openjdk version \"21.0.2\" 2024"),
+            (true, "21.0.2".into())
+        );
         assert_eq!(interpret(true, "v1.2\n", ""), (true, "1.2".into()));
     }
 
@@ -267,7 +322,10 @@ mod tests {
         let d = tempdir().unwrap();
         let ok = script(d.path(), "good", "echo 'good 9.8.7'");
         let bad = script(d.path(), "bad", "echo 'good 9.8.7'; exit 3");
-        assert_eq!(version_of(ok.to_str().unwrap(), &["--version"]), (true, "9.8.7".into()));
+        assert_eq!(
+            version_of(ok.to_str().unwrap(), &["--version"]),
+            (true, "9.8.7".into())
+        );
         assert!(!version_of(bad.to_str().unwrap(), &[]).0);
         assert_eq!(version_of("/nonexistent/tool", &[]), (false, String::new()));
     }
@@ -287,7 +345,12 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
         let pid: i32 = fs::read_to_string(&marker).unwrap().trim().parse().unwrap();
         // kill -0 fails once the child is gone (it was reaped by run_limited)
-        let alive = Command::new("kill").args(["-0", &pid.to_string()]).output().unwrap().status.success();
+        let alive = Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .output()
+            .unwrap()
+            .status
+            .success();
         assert!(!alive, "child {pid} still running");
     }
 
@@ -295,14 +358,24 @@ mod tests {
     fn tool_reading_stdin_does_not_block() {
         let d = tempdir().unwrap();
         let t = script(d.path(), "rd", "read x; echo 'rd 1.2.3'");
-        assert_eq!(version_within(t.to_str().unwrap(), &[], Duration::from_secs(5)), (true, "1.2.3".into()));
+        assert_eq!(
+            version_within(t.to_str().unwrap(), &[], Duration::from_secs(5)),
+            (true, "1.2.3".into())
+        );
     }
 
     #[test]
     fn huge_output_is_bounded() {
         let d = tempdir().unwrap();
-        let t = script(d.path(), "big", "echo 'big 4.5.6'; yes x | head -c 5000000; exit 0");
-        assert_eq!(version_within(t.to_str().unwrap(), &[], Duration::from_secs(10)), (true, "4.5.6".into()));
+        let t = script(
+            d.path(),
+            "big",
+            "echo 'big 4.5.6'; yes x | head -c 5000000; exit 0",
+        );
+        assert_eq!(
+            version_within(t.to_str().unwrap(), &[], Duration::from_secs(10)),
+            (true, "4.5.6".into())
+        );
     }
 
     #[test]
@@ -312,9 +385,15 @@ mod tests {
         let (line, missing) = render(git, &Status::Missing, true);
         assert!(line.unwrap().contains("MISSING (required)") && missing);
         assert!(render(ruby, &Status::Missing, true).0.is_none());
-        assert!(render(ruby, &Status::Missing, false).0.unwrap().contains("not installed"));
+        assert!(render(ruby, &Status::Missing, false)
+            .0
+            .unwrap()
+            .contains("not installed"));
         assert!(render(git, &Status::Ok("2.0.0".into()), true).0.is_none());
-        assert!(render(git, &Status::Ok("2.0.0".into()), false).0.unwrap().contains("2.0.0"));
+        assert!(render(git, &Status::Ok("2.0.0".into()), false)
+            .0
+            .unwrap()
+            .contains("2.0.0"));
         let broken = render(git, &Status::Broken(String::new()), true).0.unwrap();
         assert!(broken.contains("found but not working: no output"));
     }
