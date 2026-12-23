@@ -6,7 +6,11 @@ use envdoctor::{run, ABOUT};
 
 /// EnvDoctor: dev toolchain check.
 #[derive(Parser)]
-#[command(name = "envdoctor", version, about = "EnvDoctor \u{2014} dev toolchain check")]
+#[command(
+    name = "envdoctor",
+    version,
+    about = "EnvDoctor \u{2014} dev toolchain check"
+)]
 struct Args {
     /// Only show missing tools and problems
     #[arg(long)]
