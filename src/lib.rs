@@ -17,7 +17,7 @@ pub const W: &str = "\x1b[0m";
 pub const B: &str = "\x1b[1m";
 pub const DIM: &str = "\x1b[90m";
 
-pub const ABOUT: &str = "\n  EnvDoctor v1.0\n  Author:  Sudarshan Chaudhari\n  Company: SudarshanTechLabs\n  \u{a9} 2026 SudarshanTechLabs. All rights reserved.\n  sunny.sudarshan@gmail.com\n";
+pub const ABOUT: &str = "\n  EnvDoctor v1.0\n  Author:  Sudarshan Chaudhari\n  Company: SudarshanTechLabs\n  \u{a9} 2026 SudarshanTechLabs. MIT License.\n  sunny.sudarshan@gmail.com\n";
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(20);
 
