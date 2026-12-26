@@ -6,7 +6,7 @@
 
 > Check that your dev toolchain is installed and report each version, with one small binary.
 
-**RustEnvDoctor** is a Rust port of my Python tool [EnvDoctor](https://github.com/SUDARSHANCHAUDHARI/EnvDoctor). It runs the same checks and prints the same report, but ships as a single binary with no Python needed. Tool checks run in parallel.
+**RustEnvDoctor** checks your dev tools and prints a short report. It ships as a single binary. Tool checks run in parallel.
 
 ## Overview
 
